@@ -173,3 +173,37 @@ func TestValidateWithdrawalPeriod(t *testing.T) {
 		})
 	}
 }
+
+// The cluster public hostname is optional: unset turns it off. Operators expose the
+// cluster by IP address or by DNS name; anything else is a mistake better caught at
+// startup than in manifests, workload env and certificates later.
+func TestValidateClusterPublicHostname(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		value   string
+		wantErr string
+	}{
+		{name: "unset", value: ""},
+		{name: "ipv4", value: "135.181.60.10"},
+		{name: "ipv6", value: "2a01:4f8:1c1e:8a35::1"},
+		{name: "hostname", value: "provider.example.com"},
+		{name: "single label", value: "provider"},
+		{name: "with port", value: "provider.example.com:8443", wantErr: "valid hostname or an IP address"},
+		{name: "url", value: "https://provider.example.com", wantErr: "valid hostname or an IP address"},
+		{name: "spaces", value: "provider example com", wantErr: "valid hostname or an IP address"},
+		{name: "empty label", value: "provider..example.com", wantErr: "valid hostname or an IP address"},
+		{name: "leading dash", value: "-provider.example.com", wantErr: "valid hostname or an IP address"},
+		{name: "uppercase", value: "Provider.Example.com", wantErr: "valid hostname or an IP address"},
+		{name: "overlong", value: strings.Repeat("a", 254), wantErr: "valid hostname or an IP address"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateClusterPublicHostname(tc.value)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, FlagClusterPublicHostname)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}

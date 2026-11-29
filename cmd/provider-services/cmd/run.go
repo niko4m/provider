@@ -27,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	aclient "pkg.akt.dev/go/node/client/discovery"
 
 	"cosmossdk.io/log"
@@ -214,6 +215,21 @@ func validateWithdrawalPeriod(period, fundsCheckInterval time.Duration) error {
 	return nil
 }
 
+// validateClusterPublicHostname checks the --cluster-public-hostname value: unset turns
+// the feature off, an IP address is accepted (operators expose the cluster by IP), and
+// anything else must be a valid DNS name.
+func validateClusterPublicHostname(value string) error {
+	if value == "" || net.ParseIP(value) != nil {
+		return nil
+	}
+
+	if errs := validation.IsDNS1123Subdomain(value); len(errs) != 0 {
+		return fmt.Errorf(`flag "%s" value must be a valid hostname or an IP address`, FlagClusterPublicHostname) // nolint: err113
+	}
+
+	return nil
+}
+
 // RunCmd launches the Akash Provider service
 func RunCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -244,6 +260,10 @@ func RunCmd() *cobra.Command {
 
 			if viper.GetDuration(FlagMonitorRetryPeriod) < 4*time.Second {
 				return fmt.Errorf(`flag "%s" value must be > "%s"`, FlagMonitorRetryPeriod, 4*time.Second) // nolint: err113
+			}
+
+			if err := validateClusterPublicHostname(viper.GetString(FlagClusterPublicHostname)); err != nil {
+				return err
 			}
 
 			pconfigBackend := viper.GetString(FlagPersistentConfigBackend)
@@ -493,7 +513,6 @@ func createBidPricingStrategy(strategy string) (bidengine.BidPricingStrategy, er
 // doRunCmd initializes all the Provider functionality, hangs, and awaits shutdown signals.
 func doRunCmd(ctx context.Context, cmd *cobra.Command, _ []string) error {
 	clusterPublicHostname := viper.GetString(FlagClusterPublicHostname)
-	// TODO - validate that clusterPublicHostname is a valid hostname
 	nodePortQuantity := viper.GetUint(FlagClusterNodePortQuantity)
 	clusterWaitReadyDuration := viper.GetDuration(FlagClusterWaitReadyDuration)
 	inventoryResourcePollPeriod := viper.GetDuration(FlagInventoryResourcePollPeriod)
